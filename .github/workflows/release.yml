@@ -23,12 +23,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             asset: tinyasr-runner-darwin-arm64.tar.gz
             bin: tinyasr-runner
             deploy_target: "13.0"
-          - os: macos-14
+          - os: macos-15
             target: x86_64-apple-darwin
             asset: tinyasr-runner-darwin-x86_64.tar.gz
             bin: tinyasr-runner
