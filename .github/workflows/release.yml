@@ -16,33 +16,9 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build (${{ matrix.asset }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            target: aarch64-apple-darwin
-            asset: tinyasr-runner-darwin-arm64.tar.gz
-            bin: tinyasr-runner
-            deploy_target: "13.0"
-          - os: macos-15
-            target: x86_64-apple-darwin
-            asset: tinyasr-runner-darwin-x86_64.tar.gz
-            bin: tinyasr-runner
-            deploy_target: "13.0"
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            asset: tinyasr-runner-linux-x86_64.tar.gz
-            bin: tinyasr-runner
-            deploy_target: ""
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset: tinyasr-runner-windows-x86_64.zip
-            bin: tinyasr-runner.exe
-            deploy_target: ""
+  build-macos:
+    name: Build (macOS arm64 + x86_64)
+    runs-on: macos-15
     steps:
       - name: Checkout source (skip models)
         uses: actions/checkout@v4
@@ -57,38 +33,93 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Build tinyasr-runner
-        shell: bash
+      - name: Build and package macOS targets
         env:
-          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deploy_target }}
-        run: cargo build --release --bin tinyasr-runner --target "${{ matrix.target }}"
-
-      - name: Package (POSIX)
-        if: runner.os != 'Windows'
-        shell: bash
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
           mkdir -p dist
-          tar -C "target/${{ matrix.target }}/release" -czf "dist/${{ matrix.asset }}" "${{ matrix.bin }}"
+          cargo build --release --bin tinyasr-runner --target aarch64-apple-darwin
+          tar -C target/aarch64-apple-darwin/release -czf dist/tinyasr-runner-darwin-arm64.tar.gz tinyasr-runner
+          cargo build --release --bin tinyasr-runner --target x86_64-apple-darwin
+          tar -C target/x86_64-apple-darwin/release -czf dist/tinyasr-runner-darwin-x86_64.tar.gz tinyasr-runner
 
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist/tinyasr-runner-darwin-*.tar.gz
+          if-no-files-found: error
+
+  build-linux:
+    name: Build (linux x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source (skip models)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /LICENSE
+            /src/
+            /include/
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build and package linux x86_64
+        run: |
+          mkdir -p dist
+          cargo build --release --bin tinyasr-runner --target x86_64-unknown-linux-gnu
+          tar -C target/x86_64-unknown-linux-gnu/release -czf dist/tinyasr-runner-linux-x86_64.tar.gz tinyasr-runner
+
+      - name: Upload linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifact
+          path: dist/tinyasr-runner-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  build-windows:
+    name: Build (windows x86_64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source (skip models)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /LICENSE
+            /src/
+            /include/
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build and package windows x86_64
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path "target/${{ matrix.target }}/release/${{ matrix.bin }}" -DestinationPath "dist/${{ matrix.asset }}" -Force
+          cargo build --release --bin tinyasr-runner --target x86_64-pc-windows-msvc
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/tinyasr-runner.exe -DestinationPath dist/tinyasr-runner-windows-x86_64.zip -Force
 
-      - name: Upload artifact
+      - name: Upload windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          name: windows-artifact
+          path: dist/tinyasr-runner-windows-x86_64.zip
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build-macos, build-linux, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
